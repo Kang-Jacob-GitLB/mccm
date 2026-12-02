@@ -12,8 +12,8 @@ env 플러그인은 `mccm.json` 파일 하나에 환경 전체를 선언적으�
 
 | 스킬 | 설명 |
 |------|------|
-| [download](plugins/env/skills/download/) | Gist → 로컬 적용 — 충돌 시 사용자 확인, 로컬 전용 항목 삭제 선택 |
-| [upload](plugins/env/skills/upload/) | 로컬 → Gist 업로드 — Gist 전용 항목 삭제 선택, 사용자 확인 후 반영 |
+| [download](plugins/env/skills/download/) | Gist → 로컬 적용 — 충돌 시 사용자 확인, 로컬 전용 항목 삭제 선택, herdr 설정 복원(미리보기 후 승인) |
+| [upload](plugins/env/skills/upload/) | 로컬 → Gist 업로드 — Gist 전용 항목 삭제 선택, 사용자 확인 후 반영, herdr 설정 요약 확인 후 업로드 |
 
 **사전 요구사항:** [GitHub CLI (`gh`)](https://cli.github.com/) 설치 및 인증 (`gh auth login`)
 
@@ -35,6 +35,12 @@ env 플러그인은 `mccm.json` 파일 하나에 환경 전체를 선언적으�
 | MCP 서버 | `mcpServers` | `mcpServers` |
 | hooks | `hooks` | `hooks` |
 | 설정 | `settings` | 최상위 키 (language, env 등) |
+
+**herdr 설정 동기화:** herdr 데스크톱 앱(`~/.config/herdr-app`, `HERDR_APP_HOME`으로 변경 가능)의 mod·layout·키·설정도 같은 secret Gist의 형제 파일 `herdr.json`으로 동기화한다. 실제 작업은 `plugins/env/scripts/herdr-sync.sh`(`pack`/`apply`)가 하고 스킬이 이를 부른다. herdr가 없는 PC에서는 조용히 건너뛴다.
+
+- 외부 mod는 코드를 올리지 않고 출처(repo, 40자 commit, repo 안 경로)와 로컬 패치만 올린다. 출처 목록은 로컬 `~/.config/mccm/herdr-sources.json`에 직접 적는다. 출처 목록에 없는 mod는 직접 만든 mod로 보고 코드 전체를 올린다.
+- 올리기 전에 민감정보 스캔(중단 시 경로만 표시)과 요약 확인을 거치고, 받을 때는 미리보기 → 키·설정 충돌을 키별로 질문 → herdr 창을 닫은 뒤 적용한다. 적용 전 `~/.config/mccm/backup/herdr-<시각>/`에 백업한다.
+- `pluginPatches`는 Claude 플러그인 캐시를 고치므로 플러그인이 업데이트되면 사라지고 다음 `/download`에서 다시 적용된다.
 
 ### dev — 개발 스킬팩
 
@@ -224,6 +230,8 @@ mccm/
     ├── env/
     │   ├── .claude-plugin/
     │   │   └── plugin.json
+    │   ├── scripts/
+    │   │   └── herdr-sync.sh        ← herdr 설정 pack/apply (herdr.json은 gist 형제 파일)
     │   └── skills/              ← mccm.json은 gist로 관리
     │       ├── download/
     │       │   └── SKILL.md
