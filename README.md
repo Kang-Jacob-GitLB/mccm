@@ -71,6 +71,8 @@ env 플러그인은 `mccm.json` 파일 하나에 환경 전체를 선언적으�
 
 **감독관 모드** — [`manager-mode.md`](plugins/dev/manager-mode.md)가 `model-routing.md`와 같은 SessionStart 훅으로 주입된다. 파일 3개 이상 수정·단계가 둘 이상·독립 작업이 둘 이상인 요청이면, 사용자가 "팀"을 언급하지 않아도 메인 세션(팀 리드)이 감독관이 되어 착수(DoD 확정) → 계획 → 분배·추적 → 검증 게이트(T2 개별 호출) → 종료(체크리스트·보고, 커밋은 사용자 요청 시)를 관리한다. 팀원·서브에이전트로 스폰된 세션은 적용하지 않으며, "그냥 해" / "직접 해"로 끌 수 있다.
 
+**작업 정책** — [`work-policy.md`](plugins/dev/work-policy.md)가 같은 SessionStart 훅으로 주입된다. 워크트리(항상 `.claude/worktrees/<slug>`, `.gitignore` 확인, 브랜치 이름을 정할 땐 `git worktree add` 후 `EnterWorktree(path=...)`), PR 머지는 항상 squash, gstack 이 있으면 웹은 `/browse`로만, graphify 조회 순서(`GRAPH_REPORT.md` → `/graphify query` → Grep)를 정한다. 예전에는 mccm Gist의 `claudeMd`로 PC마다 덮어쓰던 내용이라 PC 사이에 어긋났다 — 플러그인으로 옮겨 버전·리뷰를 거치게 했고, Gist의 `claudeMd`에는 `dev` 플러그인이 없는 세션을 위한 위임 폴백과 워크트리·squash 머지를 가리키는 한 줄 포인터만 남긴다. 서브에이전트에는 주입되지 않을 수 있어, 걸리는 규칙은 위임 프롬프트에 적어 보낸다.
+
 ### mods — Claude Code mod 모음
 
 Claude Code mod(세션 안에서 도는 TypeScript 훅 모듈) 여러 개를 플러그인 하나에 담는다. 플러그인 하나는 hooks 모듈을 하나만 가질 수 있어, 진입점 `hooks/register.tsx`가 각 mod(`hooks/<mod>/index.tsx`)를 불러 등록한다. 특정 mod를 끄려면 `/plugin configure mods@mccm`의 `disabled`에 이름을 쉼표로 적는다.
@@ -232,6 +234,7 @@ mccm/
     │   │   └── plugin.json
     │   ├── model-routing.md         ← 티어 정책 (SessionStart 훅으로 주입)
     │   ├── manager-mode.md          ← 감독관 절차 (SessionStart 훅으로 주입)
+    │   ├── work-policy.md           ← 워크트리·squash 머지·gstack·graphify 정책 (SessionStart 훅으로 주입)
     │   ├── agents/                  ← 서브에이전트 16종 (*.md)
     │   └── skills/
     │       ├── commit/

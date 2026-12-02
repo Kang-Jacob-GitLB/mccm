@@ -252,6 +252,8 @@ mccm.json의 `mcpServers`를 settings.json의 `mcpServers`와 비교한다. 변�
 
 mccm.json의 `hooks`를 settings.json의 `hooks`와 비교한다. 변수 치환 적용.
 
+로컬의 `_gstack_source` 키가 붙은 hook 그룹(gstack setup 이 등록·관리)은 충돌 비교와 대치 대상에서 뺀다 — gist hook 과 같은 event·matcher 라도 대치로 지우지 않고 **나란히 둔다**. 반대로 gist 쪽에 `_gstack_source` 가 붙은 hook 이 있으면(예전 upload 가 올린 것) 적용하지 않고 "설치 스크립트 관리 hook — 건너뜀"으로 보고한다. gstack 이 그 PC 에 직접 등록할 몫이고, gstack 이 없는 PC 에서는 없는 스크립트를 가리키게 된다.
+
 **⚠️ 보안:** hooks는 Claude Code 세션에서 자동 실행되므로, 새 hook과 충돌 hook 모두 사용자 확인이 필수이다.
 
 - 새 hook: event, matcher, command를 보여주고 사용자 승인 후 추가
@@ -266,6 +268,7 @@ settings.json에는 있지만 mccm.json에는 없는 항목을 감지한다:
 - `enabledPlugins`에 있지만 mccm.json `plugins`에 없는 플러그인
 - `mcpServers`에 있지만 mccm.json `mcpServers`에 없는 서버
 - `hooks`에 있지만 mccm.json `hooks`에 없는 hook
+  - 단, **`_gstack_source` 키가 붙은 hook 그룹**(event 배열 안의 matcher 그룹 객체에 붙는다 — 예: `{"hooks":[…],"_gstack_source":"gstack-timeline-stop"}`)**만** 감지 대상에서 뺀다. gstack setup·upgrade가 이 PC에 직접 등록한 것이라 gist에 없는 것이 정상이고, 지우면 gstack 이 깨진다. 뺀 항목은 "설치 스크립트 관리 hook N개 제외: <event>/<command 요약>" 한 줄로 사용자에게 보여 준다. 다른 키는 이 목록에 명시적으로 추가하기 전까지 제외하지 않는다.
 
 감지된 항목이 있으면 사용자에게 목록을 보여주고 물어본다:
 > 아래 항목은 로컬에만 존재하고 Gist에는 없습니다:
@@ -293,7 +296,7 @@ mccm.json에 `claudeMd` 문자열이 있으면 `$HOME/.claude/CLAUDE.md`에 복�
 - **동일**하면(아래 `diff`가 무출력): 스킵.
 - **다르면(충돌)**: 차이를 보여주고 물어본다 — **(1) 취소**(로컬 유지) / **(2) 대치**(gist로 교체).
 
-플러그인이 hook으로 주입하는 정책(예: `mccm/dev`의 `model-routing.md`)은 CLAUDE.md에 들어 있지 않다. 로컬 CLAUDE.md에 그런 내용이 남아 있으면 중복이니 사용자에게 알린다.
+플러그인이 hook으로 주입하는 정책(`mccm/dev`의 `model-routing.md`·`manager-mode.md`·`work-policy.md` — 위임·티어, 감독관 절차, 워크트리·squash 머지·gstack 브라우징·graphify 조회 순서)은 CLAUDE.md에 들어 있지 않다. gist의 `claudeMd`에는 플러그인이 없는 세션을 위한 위임 폴백과, 워크트리·squash 머지를 가리키는 짧은 포인터만 있다. 로컬 CLAUDE.md에 그런 정책 절이 남아 있으면(충돌 diff에 보이면) 플러그인으로 옮겨진 내용이라고 알리고 **(2) 대치**를 권한다. 단 로컬에만 있는 다른 개인 지침이 섞여 있으면 대치 전에 사용자가 그 내용을 따로 챙기게 한다.
 
 ```bash
 GIST_ID=<선택된 gist id>
@@ -318,15 +321,30 @@ else
   fi
   echo "판정: $STATE"
 
-  # 2) "없음"이면 바로 기록, "다름"이면 사용자 확인 후 기록, "동일"이면 스킵.
+  # 2) "없음"이면 바로 기록, "동일"이면 스킵.
+  #    "다름"이면 이 블록은 diff 만 보여 주고 멈춘다 — 사용자가 (2) 대치를 고른 뒤에만
+  #    APPLY=1 을 붙여 다시 실행한다. 덮어쓰기 전에는 항상 .bak 을 남긴다
+  #    (로컬에만 있던 개인 지침을 사용자가 되살릴 수 있도록).
   #    기록은 전체 덮어쓰기로만 — 전사/부분 Edit 금지.
   #    쓸 때 LF 로 정규화한다(Windows jq 는 raw 출력에서 CRLF 를 낸다).
-  if [ "$STATE" != "동일" ]; then
+  if [ "$STATE" = "다름" ] && [ "${APPLY:-0}" != "1" ]; then
+    # 판정과 같은 기준으로 보여 준다(로컬만 CR 제거) — 판정은 "다름"인데 diff 가 비는 일이 없도록.
+    diff <(sed 's/\r$//' "$DST") <(jq -j '.claudeMd' /tmp/mccm.json)
+    echo "→ 사용자에게 (1) 취소 / (2) 대치 를 묻는다. 대치면 APPLY=1 로 재실행."
+  elif [ "$STATE" != "동일" ]; then
     mkdir -p "$HOME/.claude"
-    jq -j '.claudeMd' /tmp/mccm.json | sed 's/\r$//' > "$DST"
+    # 백업이 실패하면 덮어쓰지 않는다 — 백업 없는 대치는 로컬 전용 지침을 영구히 잃는다.
+    BAK_OK=1
+    if [ -f "$DST" ]; then
+      BAK="$DST.bak.$(date +%Y%m%d%H%M%S)"
+      if cp -p "$DST" "$BAK"; then echo "백업: $BAK"; else BAK_OK=0; echo "⚠️ 백업 실패 — 덮어쓰지 않고 중단"; fi
+    fi
+    if [ "$BAK_OK" = 1 ]; then
+      jq -j '.claudeMd' /tmp/mccm.json | sed 's/\r$//' > "$DST"
 
-    # 3) 기록 후 검증
-    diff <(jq '.claudeMd' /tmp/mccm.json) <(sed 's/\r$//' "$DST" | jq -Rs .) >/dev/null       && echo "검증 OK (원문 일치)"       || echo "⚠️ 불일치 — jq 파이프로 재시도(전사 금지)"
+      # 3) 기록 후 검증
+      diff <(jq '.claudeMd' /tmp/mccm.json) <(sed 's/\r$//' "$DST" | jq -Rs .) >/dev/null       && echo "검증 OK (원문 일치)"       || echo "⚠️ 불일치 — jq 파이프로 재시도(전사 금지)"
+    fi
   fi
 fi
 rm -f /tmp/mccm.json
