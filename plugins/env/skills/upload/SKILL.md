@@ -38,6 +38,7 @@ settings.json에서 아래 섹션을 추출한다:
 - `enabledPlugins` (plugins 섹션으로 이동)
 - `extraKnownMarketplaces` (marketplaces 섹션으로 이동)
 - `env`의 인증 정보 키 (토큰·인증 헤더 등 — 판정과 사용자 확인은 7단계)
+- **설치 스크립트가 관리하는 hook** — **`_gstack_source` 키가 붙은 hook 그룹**(event 배열 안의 matcher 그룹 객체에 붙는다 — 예: `{"hooks":[…],"_gstack_source":"gstack-timeline-stop"}`)**만** 해당한다. gstack setup·upgrade가 PC마다 직접 등록·갱신하므로 gist에 올리지 않는다(올리면 낡은 경로·버전이 다른 PC로 퍼진다). 5단계 감지에서도 뺀다. 뺀 항목은 "설치 스크립트 관리 hook N개 제외: <event>/<command 요약>" 한 줄로 사용자에게 보여 준다. 다른 키는 이 목록에 명시적으로 추가하기 전까지 제외하지 않는다 — "관리되는 것 같다"는 추측으로 빼지 않는다.
 
 ### 2. worklog 프로필 수집
 
@@ -59,6 +60,8 @@ settings.json에서 아래 섹션을 추출한다:
 `~/.claude/CLAUDE.md`(전역 사용자 지침)가 존재하면 파일 내용 전체를 mccm.json의 `claudeMd`에 **문자열로** 저장한다.
 
 파일이 없으면 `claudeMd` 필드를 추가하지 않는다(기존 값이 있으면 보존).
+
+> **CLAUDE.md에는 위임 폴백과 플러그인 정책을 가리키는 짧은 포인터만 둔다.** 워크트리·머지·gstack 브라우징·graphify 조회 순서 같은 작업 정책은 `mccm/dev`의 `work-policy.md`(위임·티어는 `model-routing.md`)가 SessionStart 훅으로 주입한다. 로컬 CLAUDE.md에 그런 절이 들어 있으면 올리기 전에 사용자에게 알리고, 바꿀 내용은 플러그인 문서에 반영하도록 안내한다 — 그대로 올리면 다른 PC에 중복·불일치 정책이 퍼진다. 「`mccm/dev` 플러그인이 없는 세션을 위한 의도적 폴백」이라고 밝힌 위임 규칙은 중복이 아니므로 그대로 둔다.
 
 > **⚠️ 전사 금지:** CLAUDE.md는 길고, 모델이 Read로 읽어 옮겨 적으면 줄바꿈·들여쓰기·유니코드가 어긋나거나 내용이 잘린다. **8단계에서 파일 바이트를 `jq --rawfile`로 그대로 주입**한다.
 
@@ -278,5 +281,6 @@ rm -f /tmp/mccm.json /tmp/mccm2.json /tmp/cmd.lf
 - 추출된 hook 수
 - 추출된 설정 항목 수
 - CLAUDE.md 포함 여부 (줄 수) 및 검증 결과
+- 제외한 설치 스크립트 관리 hook(`_gstack_source`) 수 — gist 에 남아 있던 것은 이번 업로드로 빠진다
 - 프로필(`worklog.json`·`jira-task.json`) 파일별 업로드 여부 (`.sync` 꺼짐으로 건너뜀 / 스캔 중단 / 업로드·검증 OK)
 - 삭제된 Gist 전용 항목 (있는 경우)
