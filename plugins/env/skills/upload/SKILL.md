@@ -155,6 +155,8 @@ settings.json에서 아래 섹션을 추출한다:
 
 ### 8. gist 업데이트
 
+> **gist 파일 내용은 `raw_url` 로 받는다.** `gh gist view`·`gh api gists/<id>`(`--jq` 포함)는 응답 속 제어 문자를 `\^[` 처럼 바꿔(asciisanitizer) 내보낸다. `keys.json` 의 `send:\u001bb` 같은 값이 있으면 업로드 검증이 늘 불일치로 나온다. 그래서 검증에서 gist 내용을 받을 때는 코드 블록의 `gist_raw <gist id> <파일 이름>` 헬퍼로 받는다(raw_url 이 비거나 gist 호스트가 아니면 실패한다) (raw_url 은 그 순간의 리비전을 가리킨다). 파일이 있는지만 보는 `gh gist view ... >/dev/null` 확인은 그대로 써도 된다.
+
 `gh api gists`로 `mccm.json`을 포함하는 gist를 검색한다.
 
 - **0개**: 새 gist를 생성한다 (`gh gist create --desc "mccm env"`).
@@ -165,6 +167,13 @@ settings.json에서 아래 섹션을 추출한다:
 
 ```bash
 GIST_ID=<위 검색·선택 과정에서 결정된 gist id — 신규 생성이면 빈 값>
+# gist 파일 원문을 받는다. gh 의 제어 문자 치환(\^[)을 피하려고 raw_url 로 받는다.
+# raw_url 이 비면(파일 없음·gh 실패) `gh api ""` 가 API 루트 JSON 객체를 돌려줘 검증을 통과하므로, 호스트를 확인하고 아니면 실패한다.
+gist_raw() {
+  local u
+  u=$(gh api "gists/$1" --jq ".files[\"$2\"].raw_url // empty" 2>/dev/null) || return 1
+  case "$u" in https://gist.githubusercontent.com/*) gh api "$u" ;; *) return 1 ;; esac
+}
 CMD_FILE="$HOME/.claude/CLAUDE.md"
 
 # 1) claudeMd 를 제외한 본문을 heredoc으로 작성 (모델이 조립해도 되는 부분만)
@@ -191,7 +200,7 @@ fi
 # 4) CLAUDE.md 검증 — 원시 바이트가 아니라 JSON 값끼리 비교한다.
 #    jq 의 raw 출력은 플랫폼에 따라 줄바꿈이 달라져 바이트 비교가 상시 실패한다.
 if [ -f "$CMD_FILE" ]; then
-  diff <(gh gist view "$GIST_ID" --filename mccm.json | jq '.claudeMd') \
+  diff <(gist_raw "$GIST_ID" mccm.json | jq '.claudeMd') \
        <(jq -Rs . /tmp/cmd.lf) >/dev/null \
     && echo "CLAUDE.md 검증 OK (원문 일치)" \
     || echo "⚠️ CLAUDE.md 불일치 — 본문에 적지 말고 jq --rawfile 주입으로 재시도"
@@ -263,7 +272,7 @@ for NAME in $SYNC_PROFILES; do
     gh gist edit "$GIST_ID" --filename "$NAME" --add "$N"
 
     # 6) 업로드 검증: gist의 형제 파일이 스캔한 사본과 값 기준으로 동일한지
-    diff <(gh gist view "$GIST_ID" --filename "$NAME" | jq -S .) \
+    diff <(gist_raw "$GIST_ID" "$NAME" | jq -S .) \
          <(jq -S . "$N") >/dev/null \
       && echo "$NAME 프로필 업로드 검증 OK" \
       || echo "⚠️ $NAME 프로필 불일치 — 재시도"
@@ -318,6 +327,13 @@ fi
 # 승인 후. Bash 호출 사이에는 셸 변수가 남지 않으므로, 위 블록이 "pack OK:" 로 출력한 경로
 # (mktemp 로 만든 임시 디렉터리 아래 herdr.json)를 HN 에 적고 GIST_ID 도 다시 지정한다.
 GIST_ID=<8단계에서 결정된 gist id>
+# gist 파일 원문을 받는다. gh 의 제어 문자 치환(\^[)을 피하려고 raw_url 로 받는다.
+# raw_url 이 비면(파일 없음·gh 실패) `gh api ""` 가 API 루트 JSON 객체를 돌려줘 검증을 통과하므로, 호스트를 확인하고 아니면 실패한다.
+gist_raw() {
+  local u
+  u=$(gh api "gists/$1" --jq ".files[\"$2\"].raw_url // empty" 2>/dev/null) || return 1
+  case "$u" in https://gist.githubusercontent.com/*) gh api "$u" ;; *) return 1 ;; esac
+}
 HN=<pack OK 줄에 출력된 경로>
 # 옮겨 적은 경로가 pack 블록이 만든 형태인지 확인한다. 아니면 중단 — 엉뚱한 파일을 올리거나 지우지 않는다.
 HT="$(dirname "$HN")"
@@ -327,7 +343,7 @@ else
   case "$(basename "$HT")" in
     mccm-herdr.??????)
       gh gist edit "$GIST_ID" --filename herdr.json --add "$HN" \
-        && { diff <(gh gist view "$GIST_ID" --filename herdr.json | jq -S .) <(jq -S . "$HN") >/dev/null \
+        && { diff <(gist_raw "$GIST_ID" herdr.json | jq -S .) <(jq -S . "$HN") >/dev/null \
              && echo "herdr.json 업로드 검증 OK" \
              || echo "⚠️ herdr.json 불일치 — 재시도"; }
       rm -rf -- "$HT"
