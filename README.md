@@ -41,6 +41,7 @@ env 플러그인은 `mccm.json` 파일 하나에 환경 전체를 선언적으�
 - 외부 mod는 코드를 올리지 않고 출처(repo, 40자 commit, repo 안 경로)와 로컬 패치만 올린다. 출처 목록은 로컬 `~/.config/mccm/herdr-sources.json`에 직접 적는다. 출처 목록에 없는 mod는 직접 만든 mod로 보고 코드 전체를 올린다.
 - 올리기 전에 민감정보 스캔(중단 시 경로만 표시)과 요약 확인을 거치고, 받을 때는 미리보기 → 키·설정 충돌을 키별로 질문 → herdr 창을 닫은 뒤 적용한다. 적용 전 `~/.config/mccm/backup/herdr-<시각>/`에 백업한다.
 - `pluginPatches`는 Claude 플러그인 캐시를 고치므로 플러그인이 업데이트되면 사라지고 다음 `/download`에서 다시 적용된다.
+- **하단바 Claude Code 버전:** env 플러그인의 SessionStart 훅(`plugins/env/scripts/herdr-cc-version.sh`)이 herdr 터미널(`HC_TERMINAL_ID`) 안의 세션이면 실행 중인 바이너리 버전(`CLAUDE_CODE_EXECPATH`의 `versions/<버전>`)을 `~/.local/state/herdr-cc-version/<터미널>.txt`에 적는다. 설치본이 아니라 세션 기준이라 자동 업데이트 뒤에도 그 세션의 실제 버전이 보인다. session-bar mod의 로컬 패치가 이 파일을 읽어 하단바 오른쪽에 `v<버전>` 칩을 그린다(패치는 위 외부 mod 로컬 패치로 함께 동기화).
 
 ### dev — 개발 스킬팩
 
@@ -231,7 +232,8 @@ mccm/
     │   ├── .claude-plugin/
     │   │   └── plugin.json
     │   ├── scripts/
-    │   │   └── herdr-sync.sh        ← herdr 설정 pack/apply (herdr.json은 gist 형제 파일)
+    │   │   ├── herdr-sync.sh        ← herdr 설정 pack/apply (herdr.json은 gist 형제 파일)
+    │   │   └── herdr-cc-version.sh  ← SessionStart 훅: herdr 하단바용 Claude Code 실행 버전 기록
     │   └── skills/              ← mccm.json은 gist로 관리
     │       ├── download/
     │       │   └── SKILL.md
