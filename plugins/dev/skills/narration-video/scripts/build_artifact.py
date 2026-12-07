@@ -31,8 +31,8 @@ PROJ = HERE.parent
 SRC = PROJ / "src" / "project"
 BLOB = PROJ / "src" / "blob"
 
-# 고정 음성: VoxCPM2 + t005 참조 음성(setup.py 가 voice/ 에 복사). 바꾸지 않는다 — SKILL.md 「고정 음성」
-LOCAL_TTS = {"engine": "vox-clone", "model": "mlx-community/VoxCPM2-bf16", "ref": "voice/ref-vox-t005.wav",
+# 고정 음성: VoxCPM2 + t005 참조 음성(setup.py 가 voice/ 에 복사하고 -10dB 사본을 만든다 — 원본 그대로면 출력이 포화된다). 바꾸지 않는다 — SKILL.md 「고정 음성」
+LOCAL_TTS = {"engine": "vox-clone", "model": "mlx-community/VoxCPM2-bf16", "ref": "voice/ref-vox-t005-m10.wav",
              "ref_text_file": "voice/ref-vox-t005.txt", "inference_timesteps": 20, "cfg_value": 2.0, "seed": 0,
              "post_af": "deesser=i=0.5:m=0.5:f=0.5:s=o,highpass=f=100:poles=2,highpass=f=100:poles=2"}
 

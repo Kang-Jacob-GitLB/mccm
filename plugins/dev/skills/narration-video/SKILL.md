@@ -48,7 +48,7 @@ allowed-tools: Read, Glob, Grep, Skill, Bash(mkdir -p *), Write(~/Downloads/deck
 |---|---|---|---|
 | 1 | ElevenLabs `eleven_v4` · 복제 음성 · `narrate.py` | **로컬 VoxCPM2 + t005 고정**. `tts/narrate_local.py` 사용 | 사용자가 비교 샘플을 듣고 고른 음색이다. 키·비용·외부 전송이 없다 |
 | 2 | 말 빠르기 1.2배 | **tempo 1.0**, 대본 추정 속도 `cps` 8.2자/초 | t005는 합성 그대로가 자연스럽다 |
-| 3 | 합성 → `--stt` 받아쓰기 → 쉼 정리 | 합성 → **align**(mlx-whisper) → `shrink_pauses` → `trim_tails` → **`end_fade`** | VoxCPM2는 끝 음절을 짧게 내고 바로 완전 무음으로 떨어져 "끝까지 말하지 않고 끊은" 듯 들린다. 단순 페이드로는 안 고쳐진다 |
+| 3 | 합성 → `--stt` 받아쓰기 → 쉼 정리 | 합성 → **align**(mlx-whisper) → `shrink_pauses` → `trim_tails` → **`end_fade`** | 줄 끝을 소리 끝 60ms 뒤에서 50ms 페이드로 정리한다. **늘이지 않는다** — 예전의 끝 0.16초 1.6배 늘이기는 줄 끝마다 소리를 깨뜨렸다 |
 | 4 | 1080p | **4K**(`video.config.json` `"scale": 2`) + FHD 축소판을 함께 낸다 | FHD 캡처는 글자가 뭉개져 보였다 |
 | 5 | 정지 장면에 미세 확대(drift) | **`drift: 0`** (장 옵션 기본값) | 글자가 매 프레임 다시 샘플링돼 떨려 보였다 |
 | 6 | x264 level 자동 | **`-level:v 5.1`** 고정(패치) | 4K에서 자동으로 6.0이 잡히면 macOS 하드웨어 디코더가 실패해 재생 중 멈추고 깨진다 |
@@ -70,6 +70,7 @@ allowed-tools: Read, Glob, Grep, Skill, Bash(mkdir -p *), Write(~/Downloads/deck
 - **참조 음성:** t005. 모델이 설계한 음색 후보 중 사용자가 고른 2번으로, 실제 인물이 아니다. 8.3초, 48kHz.
 - **합성 설정:** `inference_timesteps 20` · `cfg_value 2.0` · `seed 0` · tempo 1.0
 - **후처리 필터:** `post_af = deesser → highpass 100Hz ×2`
+- **참조 음량:** t005 원본은 피크 0.99라 그대로 쓰면 모델 출력이 디코더 상한(tanh, 0.996)에 붙어 소리가 깨진다. `setup.py project`가 -10dB 사본 `voice/ref-vox-t005-m10.wav`를 만들고 `LOCAL_TTS`는 그 사본을 쓴다(음색은 같고 출력 피크 0.4~0.5). 합성 중 `⚠ 출력 포화`가 찍히면 원본을 쓰고 있는 것이다.
 - **값이 박힌 곳:** 모두 `scripts/build_artifact.py`의 `LOCAL_TTS`에 들어 있다.
 - **참조 음성 파일:**
   - **위치:** `~/.config/mccm/narration-video/voice/ref-vox-t005.{wav,txt}`. 환경변수 `NARRATION_VOICE_DIR`로 바꿀 수 있다.
@@ -130,7 +131,9 @@ allowed-tools: Read, Glob, Grep, Skill, Bash(mkdir -p *), Write(~/Downloads/deck
 ## 흔한 실수
 
 - **TTS venv를 scratchpad에 만든다.** 재부팅하면 6GB가 사라지고, 다시 깔면 버전이 달라질 수 있다. `setup.py env`만 쓴다.
-- **align만 다시 돌리고 end_fade를 빠뜨린다.** 줄 끝이 다시 "탁" 끊긴다.
+- **align만 다시 돌리고 end_fade를 빠뜨린다.** 줄 끝에 페이드 없이 잘린 꼬리가 남는다.
+- **말끝이 끊긴다고 끝을 늘인다.** rubberband 늘이기·짧은 교차 페이드는 줄 끝마다 소리를 깨뜨린다. 참조를 -10dB 사본으로 합성하면 말끝에 자연 감쇠가 생긴다.
+- **원본 t005 로 합성한다.** 출력이 포화돼 소리가 깨진다. `LOCAL_TTS["ref"]` 가 `-m10` 사본인지 확인한다.
 - **4K를 `-level` 없이 다시 인코딩한다.** FHD 축소판이나 따로 자른 클립도 `-level:v 5.1`을 넣는다. `qa_play.py`가 잡는다.
 - **QA를 소프트웨어 디코딩으로만 한다.** 사용자 맥의 QuickTime은 하드웨어로 푼다. 반드시 `qa_play.py`를 돌린다.
 - **장 옵션에 drift를 다시 켠다.** 정지 화면 글자가 떤다.
