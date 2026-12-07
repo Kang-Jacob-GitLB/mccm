@@ -217,6 +217,9 @@ class VoxClone:
         if not parts:
             sys.exit(f"✗ VoxCPM2 출력이 없다: {say}")
         audio = self.np.concatenate(parts)
+        hot = float(self.np.mean(self.np.abs(audio) > 0.95))
+        if hot > 1e-3:   # 디코더 tanh 상한에 붙었다 = 참조 음성이 너무 크다(-10dB 사본을 쓰는지 확인)
+            print(f"⚠ 출력 포화: |x|>0.95 샘플 {hot * 1e6:.0f}ppm — 소리가 깨진다. LOCAL_TTS ref 가 -m10 사본인지 확인")
         self.sf.write(str(dst), audio, self.SR)
         return len(audio) / self.SR
 

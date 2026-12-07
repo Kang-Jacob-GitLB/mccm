@@ -37,6 +37,7 @@ NODE_DIR = Path.home() / ".cache" / "litbig-video"
 PLAYWRIGHT = "playwright-core@1.65.2"
 CHROME = Path("/Applications/Google Chrome.app")
 VOICE_DIR = Path(os.environ.get("NARRATION_VOICE_DIR", Path.home() / ".config" / "mccm" / "narration-video" / "voice"))
+REF_ATTEN_DB = 10   # 참조 음성 감쇠 — build_artifact.py LOCAL_TTS["ref"] 의 -m10 과 짝
 VOICE = {"ref-vox-t005.wav": "03fe74fcaabf7bb1407a85a758d22bc4c351c7c74b835cecc49d57a2f23f5248", "ref-vox-t005.txt": None}
 ENGINE_VERSION = "1.1.0"
 UPSTREAM_TTS = ("shrink_pauses.py",)
@@ -164,6 +165,9 @@ def cmd_project(a):
         shutil.copy2(f, vid / "tts" / f.name)
     for f in VOICE:
         shutil.copy2(VOICE_DIR / f, vid / "voice" / f)
+    # t005 원본은 피크 0.99 라 VoxCPM2 가 그 음량을 따라 tanh 상한(0.996)에 붙어 소리가 깨진다. -10dB 사본으로 합성한다(음색 동일)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(vid / "voice" / "ref-vox-t005.wav"), "-af", f"volume=-{REF_ATTEN_DB}dB",
+                    "-c:a", "pcm_s16le", str(vid / "voice" / "ref-vox-t005-m10.wav")], check=True)
     subprocess.run([sys.executable, str(HERE / "patch_engine.py"), str(vid)], check=True)
     shutil.copy2(HERE / "build_artifact.py", vid / "build_artifact.py")
     cfgp = vid / "video.config.json"
