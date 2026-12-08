@@ -80,6 +80,14 @@ claude.ai 아티팩트의 Slides 타입 덱(`project/deck.json`·`deck.css`·`sl
 1. 반영한 project 파일로 HTML 한 장을 만든다.
    - 글꼴 `@font-face`, `deck.css`, 장마다 `section`을 넣는다.
    - 애니메이션은 끄고(`animation:none!important`, 최종 상태로 둔다), `@page{size:1920px 1080px;margin:0}`으로 한 장에 한 쪽이 되게 한다.
-2. playwright로 `page.pdf({width:'1920px', height:'1080px', printBackground:true})`를 찍는다. node는 `NODE_PATH=~/.cache/litbig-video/node_modules`로 돌리고 `launch`는 `video/lib.mjs`의 것을 쓴다.
-3. `pdftoppm`으로 전 쪽 썸네일 시트를 떠서 눈으로 본다. `pdftotext`로 글자를 선택할 수 있는지도 확인한다.
-4. 보고에 적을 것: 플랫폼 내보내기가 아니라 로컬 렌더라는 점, 노트(`aside`)는 빠진다는 점.
+   - `p,h1,h2,h3{margin:0}`을 넣는다. 덱 CSS가 기본 여백을 지우지 않았으면 장이 벌어져 넘친다.
+   - 대사 칸(`.cap`)과 노트(`aside`)를 빼고 빈 영역을 줄여 달라고 하면, 장마다 내용 아래쪽 끝을 재서 가장 큰 값에 여백을 더한 높이로 쪽 크기를 정한다(2026-12 사례 1920×880).
+2. **`page.pdf`를 바로 찍지 않는다.** Chrome이 PDF에 넣는 벡터 `box-shadow`를 macOS 미리보기(Quartz)가 회색 상자로 그린다. 그래서 `$SK/scripts/pdf_raster.mjs`로 찍는다. 이 스크립트는 장마다 2배 래스터를 배경으로 깔고, 원래 글자는 투명 층으로 남겨 선택과 검색이 되게 한다.
+   ```bash
+   cp "$SK/scripts/pdf_raster.mjs" "W/video/"                     # launch 는 video/lib.mjs 의 것
+   cd "W/video" && NODE_PATH=~/.cache/litbig-video/node_modules node pdf_raster.mjs <deck.pdf.html> <out.pdf> 1920 <높이>
+   ```
+3. **검수는 Quartz로 한다.** `pdftoppm`·PyMuPDF는 그림자 결함을 정상으로 그려 놓친다. 그림자 카드가 있는 쪽을 골라 `pdfseparate -f N -l N out.pdf pN.pdf && sips -s format png pN.pdf --out pN.png`로 떠서 눈으로 본다. 전 쪽 썸네일 시트는 `pdftoppm`으로 떠도 된다. `pdftotext`로 글자가 뽑히는지도 확인한다.
+4. 보고에 적을 것:
+   - 플랫폼 내보내기가 아니라 로컬 렌더라는 점과, 노트(`aside`)가 빠진다는 점.
+   - 글자가 래스터라 아주 크게 확대하면 벡터보다 덜 선명하다는 점(2배 해상도라 화면과 인쇄에는 충분하다).

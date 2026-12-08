@@ -10,11 +10,11 @@ allowed-tools: Read, Glob, Grep, Skill, Bash(mkdir -p *), Bash(ls -d *), Write(~
 
 ## 이 스킬이 부를 수 있는 것
 
-`allowed-tools` 는 확인 없이 도는 범위를 작업 폴더 생성·쓰기·게시로만 묶어 둔다. 파이썬 실행(`setup_env.py`·`build_pdf.py`·검증 렌더)과 `cp` 는 **일부러 빼 두었다** — 코드를 실행하는 단계는 매번 확인 창을 거치고, `cp` 는 접두사 규칙으로 대상 경로를 묶을 수 없어 허용하면 작업 폴더에 쓴 파일을 설정·훅 위치로 확인 없이 옮길 수 있다. 그 밖의 범위는 아래와 같다.
+`allowed-tools` 는 확인 없이 도는 범위를 작업 폴더 생성·쓰기·게시로만 묶어 둔다. 파이썬 실행(`setup_env.py`·`scripts/pdf_raster.py`·검증 렌더)과 `cp` 는 **일부러 빼 두었다** — 코드를 실행하는 단계는 매번 확인 창을 거치고, `cp` 는 접두사 규칙으로 대상 경로를 묶을 수 없어 허용하면 작업 폴더에 쓴 파일을 설정·훅 위치로 확인 없이 옮길 수 있다. 그 밖의 범위는 아래와 같다.
 
 - **Skill** — `litbig-deck:litbig-deck`(필수), 숫자를 차트로 그릴 때 `dataviz`. 커밋·PR·환경 동기화 스킬은 부르지 않는다.
 - **Write/Edit** — 작업 폴더 `~/Downloads/decks/<deck-name>/` 안의 파일만. 저장소·`.claude/`·설정 파일은 쓰지 않는다.
-- **Bash** — 폴더 생성(`mkdir -p`, 확인 없이), 에셋 복사와 최종 PDF 복사(`cp`, 확인 창 경유), 원본이 문서화한 `setup_env.py`(전용 venv `~/.cache/litbig-deck-venv` 에 playwright·python-pptx 를 pip 설치 — 원본 0단계 그대로이며 이 스킬이 새로 더한 네트워크 동작이 아니다)와 `build_pdf.py` 실행, 검증용 PDF→PNG 렌더. `git`·원격 명령은 없다.
+- **Bash** — 폴더 생성(`mkdir -p`, 확인 없이), 에셋 복사와 최종 PDF 복사(`cp`, 확인 창 경유), 원본이 문서화한 `setup_env.py`(전용 venv `~/.cache/litbig-deck-venv` 에 playwright·python-pptx 를 pip 설치 — 원본 0단계 그대로이며 이 스킬이 새로 더한 네트워크 동작이 아니다) 실행과 이 스킬의 `scripts/pdf_raster.py` 실행(원본 `build_pdf.py` 대신 — 6절), 검증용 PDF→PNG 렌더. `git`·원격 명령은 없다.
 - **claude-artifacts** — 이 덱의 미리보기 게시·재게시만. 공유 범위 변경·삭제는 하지 않는다(서버도 못 한다).
 
 `<deck-name>` 은 사용자가 준 것이든 **모델이 PR 제목·문서 제목에서 지은 것이든** `^[0-9A-Za-z가-힣][0-9A-Za-z가-힣._-]{0,79}$` 에 맞고 `..` 를 포함하지 않아야 한다. 안 맞으면 사용자에게 고친 이름을 제안한다 — 셸 명령에 들어가는 유일한 사용자 입력이다. 경로에 쓸 때는 항상 큰따옴표로 감싼다.
@@ -27,7 +27,7 @@ allowed-tools: Read, Glob, Grep, Skill, Bash(mkdir -p *), Bash(ls -d *), Write(~
    ls -d ~/.claude/plugins/cache/claude-skill/litbig-deck/*/skills/litbig-deck | sort -V | tail -1
    ```
    `cache/*/litbig-deck` 처럼 마켓플레이스를 와일드카드로 두지 마라 — 전체 경로 정렬이라 이름이 뒤인 다른 마켓플레이스의 같은 이름 플러그인(포크·남은 캐시)이 뽑혀 그 코드가 실행된다.
-   `HOUSE` = 이 SKILL.md 가 있는 디렉터리(`assets/house.css`·`assets/house.js`·`references/components.md`).
+   `HOUSE` = 이 SKILL.md 가 있는 디렉터리(`assets/house.css`·`assets/house.js`·`scripts/pdf_raster.py`·`references/components.md`).
 3. `$BASE/references/layouts.md` 와 이 스킬의 `references/components.md` 를 읽는다.
 
 **원본 계약(크기·네이비 잉크·오렌지 절제·Pretendard·로고는 표지만·EOD 회사정보·카피라이트·페이지 번호)은 전부 유효하다.** 아래 표만 원본을 덮는다.
@@ -66,7 +66,7 @@ allowed-tools: Read, Glob, Grep, Skill, Bash(mkdir -p *), Bash(ls -d *), Write(~
 
 ```bash
 mkdir -p "$HOME/Downloads/decks/<deck-name>"
-cp "<BASE>"/assets/{build_pdf.py,colors_and_type.css,logo-litbig-vertical.png,logo-litbig-white.png} "<W>"/
+cp "<BASE>"/assets/{colors_and_type.css,logo-litbig-vertical.png,logo-litbig-white.png} "<W>"/
 cp "<BASE>/assets/template-deck.html" "<W>/deck.html"
 cp "<HOUSE>"/assets/{house.css,house.js} "<W>"/
 ```
@@ -107,19 +107,22 @@ cp "<HOUSE>"/assets/{house.css,house.js} "<W>"/
 
 ```bash
 python "<BASE>/assets/setup_env.py"          # 마지막 줄 READY: <venv python> 을 <V> 로
-"<V>" "<W>/build_pdf.py" --cover navy --name "<deck-name>"
+"<V>" -I "<HOUSE>/scripts/pdf_raster.py" "<W>/deck.html" --cover navy --out "<W>/<deck-name>-navy.pdf"
 cp "<W>/<deck-name>-navy.pdf" "$HOME/Downloads/<deck-name>.pdf"
 ```
 
-`build_pdf.py` 는 navy 일 때 `-navy` 접미사를 붙인다. 사용자에게 주는 최종본은 접미사 없는 `~/Downloads/<deck-name>.pdf` 다(규칙 7). 흰색 표지를 명시받았으면 `--cover white` 로 돌리고 접미사 없는 파일을 그대로 복사한다.
+**원본 `build_pdf.py` 를 쓰지 않는다.** 원본은 `page.pdf` 로 바로 찍는데, Chrome 이 PDF 에 넣는 벡터 `box-shadow` 를 macOS 미리보기(Quartz)가 회색 상자로 그린다 — 이 스킬의 그림자 카드(규칙 5)가 전부 깨진다. `pdf_raster.py` 는 브라우저 실행과 L3 모션 가드를 원본과 똑같이 하되, 장마다 2배 래스터를 배경으로 깔고 원래 글자는 투명 층으로 남긴다. 그래서 화면 그대로 보이고 글자 선택·검색도 된다. 대가는 두 가지다: 아주 크게 확대하면 글자가 벡터보다 덜 선명하고, 파일이 장당 0.4MB 안팎으로 커진다.
+
+사용자에게 주는 최종본은 접미사 없는 `~/Downloads/<deck-name>.pdf` 다(규칙 7). 흰색 표지를 명시받았으면 `--cover white --out "<W>/<deck-name>.pdf"` 로 돌린다.
 
 ## 7. 검증 (건너뛰지 마라)
 
-PDF 를 PNG 로 떠서(PyMuPDF `fitz` 가 있으면 그것, 없으면 `pdftoppm`) 표지·EOD·도식 장 전부·카드가 많은 장을 **눈으로** 본다. 원본 5단계 점검에 더해:
+PDF 를 PNG 로 떠서 표지·EOD·도식 장 전부·카드가 많은 장을 **눈으로** 본다. **카드가 있는 장은 macOS Quartz 로 뜬다**(`pdfseparate -f N -l N <pdf> pN.pdf && sips -s format png pN.pdf --out pN.png`) — PyMuPDF·`pdftoppm` 은 그림자가 상자로 깨진 PDF 도 정상으로 그려 사용자가 미리보기로 열었을 때야 드러난다. 원본 5단계 점검에 더해:
 
 - [ ] 표지·EOD 곤색, 표지에 흰색 CI, 오른쪽 흐름 그림이 lede 와 겹치지 않음
 - [ ] 모든 콘텐츠 장: 위에 작은 오렌지 문장(한 줄) → 아래 큰 네이비 라벨, 영문만 오렌지
-- [ ] 카드에 그림자가 찍혔고(인쇄 배경 포함) 테두리 선이 이중으로 보이지 않음
+- [ ] 카드에 그림자가 찍혔고(Quartz 렌더에서 회색 상자가 아님) 테두리 선이 이중으로 보이지 않음
+- [ ] `pdftotext` 로 글자가 뽑힘(투명 글자 층이 살아 있음)
 - [ ] 결론 카드 `.on` 은 장당 최대 하나, 오렌지 면적 과다 없음
 - [ ] 카드 본문 2줄 초과·텍스트 넘침·연결선 어긋남 없음
 - [ ] 도식 장: 화살촉이 노드를 파고들지 않고, 라벨이 선·노드에 겹치지 않고, 잘린 노드·글자가 없음
@@ -148,3 +151,4 @@ PDF 를 PNG 로 떠서(PyMuPDF `fitz` 가 있으면 그것, 없으면 `pdftoppm`
 - **절대 배치를 `top:50%` + `translateY(-50%)` 로 가운데 정렬** → 화면·아티팩트에선 멀쩡한데 PDF 에서만 아래쪽이 다음 페이지 조각으로 밀린다(인쇄 분할이 변환 전 박스로 계산된다). `top:0; bottom:0` + flex 가운데 정렬로 쓴다. 미리보기로는 안 잡히니 PDF PNG 로 확인한다.
 - **house.js 의 `file:` 가드 제거** → 렌더 스크립트 캡처가 축소된다.
 - **승인 전에 PDF** → 규칙 2 위반. 아티팩트 링크가 먼저다.
+- **원본 `build_pdf.py` 로 PDF** → 그림자 카드가 미리보기에서 회색 상자가 된다. `scripts/pdf_raster.py` 를 쓰고 Quartz(`sips`)로 확인한다.
