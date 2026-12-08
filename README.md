@@ -264,6 +264,8 @@ mccm/
     │       │       └── visual-vocabulary.md    ← 비개발자용 그림 어휘·은유·레시피
     │       ├── deck/
     │       │   ├── SKILL.md
+    │       │   ├── scripts/
+    │       │   │   └── pdf_raster.py           ← 그림자 카드가 미리보기에서 상자로 깨지지 않는 PDF(2배 래스터 + 투명 글자 층)
     │       │   ├── assets/
     │       │   │   ├── house.css               ← litbig-deck 위에 덧씌우는 사내 스타일(제목 교체·그림자 카드·표지 흐름·SVG 도식)
     │       │   │   └── house.js                ← 아티팩트 미리보기 축소(file:// 에선 꺼짐)
@@ -280,6 +282,7 @@ mccm/
     │       │       ├── patch_engine.py     ← litbig-video 1.1.0 엔진에 4K·level 5.1·30fps 격자·reveal 모드 앵커 패치
     │       │       ├── build_artifact.py   ← 아티팩트 덱 + 나레이션 사양 → 영상용 덱·script.json 틀
     │       │       ├── qa_play.py          ← 프레임 격자·level·videotoolbox 전체 디코딩 재생 검수
+    │       │       ├── pdf_raster.mjs      ← 덱 PDF: 2배 래스터 배경 + 투명 글자 층(그림자가 미리보기에서 상자로 깨지지 않게)
     │       │       └── tts/                ← narrate_local(VoxCPM2 합성·Whisper 정렬)·trim_tails·end_fade·stt_local·test_norm
     │       └── meta-prompting/
     │           └── SKILL.md
