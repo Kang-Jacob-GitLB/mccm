@@ -1,6 +1,6 @@
 {
   "name": "pmo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "PMO 볼트(Obsidian, 프로젝트마다 독립 git 저장소) 질문 답변 도구. ask: 어느 디렉터리에서 연 세션이든 PMO 볼트에 대한 질문에 답한다. 답하기 전에 볼트 루트와 대상 프로젝트 저장소만 가볍게 fast-forward 로 최신화(30분 이내 sync 는 생략, 로컬 커밋이 앞서거나 갈라졌거나 미커밋 변경과 충돌하거나 루트 원격이 projects/ 를 건드리면 받지 않음, 실패해도 로컬 기준으로 계속 답하고 끝에 최신화 상태를 표시) → 볼트의 vault-search-order 규칙 순서(프로젝트 context → log → output → 공통 resources/knowledge → Drive 지식 DB, Drive 지식 DB 는 vault-search MCP 가 연결된 세션에서만)로 검색 → 결론을 먼저, 근거는 볼트 파일:줄·Drive web_link 출처와 함께 답한다. 질문 속 고객사·제품 별칭이 모호하면 프로젝트를 되묻는다. 읽기 전용(볼트에 쓰지 않음)이며 볼트 경로는 worklog 와 같은 ~/.config/mccm/vault-path(또는 env MCCM_VAULT_PATH). hook 불필요.",
   "author": {
     "name": "Kang-Jacob-GitLB",
