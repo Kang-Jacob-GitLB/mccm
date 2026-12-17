@@ -123,6 +123,7 @@ if [ "$CMD" = prepare ] || [ "$CMD" = commit ] || [ "$CMD" = push ] || [ "$CMD" 
   case "$KEY" in *..*) echo "'..' 거부: $KEY" >&2; exit 2 ;; esac
   [ ! -L "$VREAL/${REL%%/*}" ] || { echo "심볼릭 링크 거부: ${REL%%/*}" >&2; exit 2; }
   TOP="$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -z "$TOP" ] || TOP="$(norm_path "$TOP")"   # Windows Git Bash: git 은 C:/... 를 낸다 → /c/... 로 맞춘 뒤 비교
   [ -n "$TOP" ] && [ "$(readlink -f -- "$TOP")" = "$REPO" ] \
     || { echo "독립 git 저장소가 아니다(볼트 루트 저장소가 대신 잡힘): $REPO" >&2; exit 2; }
 

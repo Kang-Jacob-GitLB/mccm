@@ -341,11 +341,13 @@ sync_one() {   # label dir [branch|ROOT]
     else emit "$label" failed not-git; fi
     return 0
   fi
+  top="$(norm_path "$top")"   # Windows Git Bash: git 은 C:/... 를 낸다 → /c/... 로 맞춘 뒤 비교
   [ "$(rl "$top")" = "$(rl "$dir")" ] || { emit "$label" failed not-git; return 0; }
 
   for m in MERGE_HEAD rebase-merge rebase-apply CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG sequencer; do
     gd="$("${G[@]}" rev-parse --git-path "$m" 2>/dev/null || true)"
-    case "$gd" in /*) ;; *) gd="$dir/$gd" ;; esac
+    [ -n "$gd" ] && gd="$(norm_path "$gd")"   # C:/... → /c/...
+    case "$gd" in /*|'') ;; *) gd="$dir/$gd" ;; esac
     if [ -n "$gd" ] && [ -e "$gd" ]; then emit "$label" in-progress "$m"; return 0; fi
   done
 
