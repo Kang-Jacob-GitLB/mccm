@@ -274,6 +274,20 @@ while IFS=$'\t' read -r env root; do
   while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done \
     < <(find "$root" -type f -name '*.jsonl' -newermt "@$START" 2>/dev/null)
   [ "${#files[@]}" -gt 0 ] || continue
+  # 쓰는 중이라 마지막 줄이 잘린 파일(끝에 개행 없음)은 jq 의 다음 파일 첫 줄과 붙어 전체 입력이 실패한다.
+  # (jq -R + fromjson? 는 jq 1.8 에서 4KB 경계 UTF-8 이 깨져 쓰지 않는다.) 그런 파일만 고쳐 쓴 사본으로 대체한다.
+  fixed=()
+  for f in "${files[@]}"; do
+    if [ -n "$(tail -c 1 "$f" 2>/dev/null)" ]; then
+      fx="$RTMP/fix.$(( ${#fixed[@]} + 1 )).jsonl"
+      if tail -n 1 "$f" 2>/dev/null | jq -e . >/dev/null 2>&1; then { cat "$f"; echo; } > "$fx"   # 온전한 마지막 줄 — 개행만 보충
+      else sed '$d' "$f" > "$fx"; fi                                                                  # 잘린 줄은 버린다
+      fixed+=("$fx")
+    else
+      fixed+=("$f")
+    fi
+  done
+  files=("${fixed[@]}")
   jq -c -n --argjson start "$START" --argjson end "$END" --arg env "$env" \
      "$JQPROG" "${files[@]}" 2>/dev/null >> "$TMP" || true
 done < <(roots_tsv)
