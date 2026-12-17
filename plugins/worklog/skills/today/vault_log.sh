@@ -9,7 +9,7 @@
 # 사용법:
 #   vault_log.sh list [DATE] [--vault DIR] [--current SESSION_ID] [--tz IANA]
 #       DATE 기본 오늘(KST). 출력: "# ..." 가드 주석, "VAULT<TAB>경로", "ROOT<TAB>트랜스크립트루트"...,
-#       TSV 헤더, 세션 행. 볼트 경로 설정이 없으면 "VAULT none" (+ cwd 로 찾은 "SUGGEST<TAB>경로") 후 rc0.
+#       "REMOTE<TAB>호스트<TAB>ok(N개)|미연결(rc=…)"(worklog-remotes 의 ssh 원격), TSV 헤더, 세션 행. 볼트 경로 설정이 없으면 "VAULT none" (+ cwd 로 찾은 "SUGGEST<TAB>경로") 후 rc0.
 #         열: session_id time cwd vault projects status
 #         projects = 후보 "projects/키(횟수)[,...]" 상위 3개(없으면 -). 볼트 안 절대경로, 또는 cwd 가 볼트
 #                    안일 때의 상대경로 언급을 그날 모든 세션의 툴 입력에서 센다.
@@ -280,15 +280,99 @@ START=$(tz_midnight "$DATE"); END=$(( START + 86400 ))
 # 로컬 UTC 오프셋(초) — native 모드의 TZ_OFF 는 0 이라 date +%z 로 구한다. jq strftime(gmtime)에 더해 쓴다.
 if [ "${TZ_MODE:-native}" = native ]; then OFF=$(_tz_parse "$(date -d "@$START" +%z)"); else OFF="$TZ_OFF"; fi
 
+# ssh 원격(worklog-remotes) 세션 — 그 머신의 그날 트랜스크립트(세션 본 파일만, 서브에이전트 제외)를
+# 로컬 캐시 <CACHE>/<호스트>/<session-id>.jsonl 로 받아 와 추가 루트로 붙인다. list 가 매번 호스트별로
+# 비우고 새로 받는다. dump 는 list 가 낸 ROOT(캐시 디렉터리)를 --root 로 받아 같은 파일을 읽는다.
+# 원격이 보낸 바이트는 데이터로만 다룬다: 파일 이름은 세션 ID 형식만 허용하고(경로 탈출 차단),
+# 압축 해제·셸 평가를 하지 않는다. 연결 실패는 "REMOTE<TAB>호스트<TAB>미연결(rc=…)" 로 남긴다.
+REMOTE_CACHE="${VAULT_LOG_REMOTE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/mccm/vault-log-remote}"
+REMOTE_ROOTS=(); REMOTE_STATUS=()
+# 원격에서 돌 스크립트 — stdin 으로 보내 임시파일에 다 받은 뒤 실행한다(collect.sh 의 REMOTE_RUNNER 와 같은 이유).
+# 출력: "<파일이름><TAB><원본 줄>". JSON lines 의 한 줄에는 날 탭·개행이 없다.
+read -r -d '' REMOTE_FETCH <<'SH' || true
+cd -- "$HOME/.claude/projects" 2>/dev/null || { printf '__MCCM_END__\tnone\n'; exit 0; }
+L=$(mktemp) || exit 96
+# find 실패(-newermt 미지원 등)는 성공으로 치지 않는다 — 끝 표시 없이 끝내 로컬이 미연결로 본다.
+find . -mindepth 2 -maxdepth 2 -type f -name '*.jsonl' -newermt "@$1" -print0 > "$L" 2>/dev/null || { rm -f "$L"; exit 3; }
+while IFS= read -r -d '' f; do
+  # 쓰는 중이라 마지막 줄이 잘린 파일(끝에 개행 없음)은 그 줄을 버린다 — 개행을 붙여 보내면
+  # 로컬의 잘린 줄 검사(tail -c 1)를 피해 같은 루트의 다른 세션까지 jq 파싱 실패로 잃는다.
+  if [ -n "$(tail -c 1 "$f" 2>/dev/null)" ]; then sed '$d' "$f"; else cat "$f"; fi \
+    | awk -v p="${f##*/}" '{ print p "\t" $0 }'
+done < "$L"
+rm -f "$L"
+printf '__MCCM_END__\tok\n'
+SH
+CACHE_MARK=".mccm-vault-log-cache"
+fetch_remotes() {
+  local file="${WORKLOG_REMOTES_FILE:-$HOME/.config/mccm/worklog-remotes}" line h k pre rc d t runner hosts=$'\n' x
+  [ -f "$file" ] || return 0
+  runner='d=$(mktemp -d) || exit 97; f=$d/fetch.sh; cat >$f && bash $f $@; rc=$?; rm -rf -- $d; exit $rc'
+  ( umask 077; mkdir -p "$REMOTE_CACHE" ) 2>/dev/null || { echo "WARN: 원격 캐시 디렉터리를 만들 수 없다: $REMOTE_CACHE — 원격 생략" >&2; return 0; }
+  # 표식이 있거나 비어 있는 디렉터리만 캐시로 쓴다 — 캐시 위치를 잘못 지정해 남의 디렉터리를 지우지 않게.
+  if [ ! -e "$REMOTE_CACHE/$CACHE_MARK" ]; then
+    [ -z "$(ls -A "$REMOTE_CACHE" 2>/dev/null)" ] || { echo "WARN: $REMOTE_CACHE 는 mccm 캐시가 아니다(표식 없음) — 원격 생략" >&2; return 0; }
+    : > "$REMOTE_CACHE/$CACHE_MARK" || return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"; line="${line%%#*}"; h=""; k=""
+    read -r h k _ <<<"$line" || true
+    [ -n "$h" ] || continue
+    [[ "$h" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || { echo "WARN: worklog-remotes 의 잘못된 호스트 이름 무시" >&2; continue; }
+    case "${k:-linux}" in
+      linux)   pre='PATH=$HOME/.local/bin:$PATH bash -c' ;;
+      windows) pre='& "$env:ProgramFiles\Git\bin\bash.exe" -c' ;;
+      *) echo "WARN: $h 알 수 없는 종류 $k (linux|windows)" >&2; continue ;;
+    esac
+    hosts="$hosts$h"$'\n'
+    d="$REMOTE_CACHE/$h"
+    # 실행마다 새 임시 디렉터리에 받고 끝나면 통째로 바꾼다 — 동시 실행이 서로의 파일에 덧붙이지 않게.
+    t="$(umask 077; mktemp -d "$REMOTE_CACHE/.$h.XXXXXX" 2>/dev/null)" || { REMOTE_STATUS+=("$h"$'\t'"미연결(캐시 쓰기 실패)"); continue; }
+    if printf '%s\n' "$REMOTE_FETCH" \
+       | ssh -T -o BatchMode=yes -o ConnectTimeout=6 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
+             -o Compression=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no \
+             -- "$h" "$pre '$runner' vl $START" > "$t/.raw" 2>/dev/null; then rc=0; else rc=$?; fi
+    # 끝 표시가 와야 성공 — 원격 find 실패·중간 끊김은 미연결로 본다(fail-closed).
+    if [ "$rc" != 0 ] || [ "$(tail -n 1 "$t/.raw" 2>/dev/null | cut -f1)" != "__MCCM_END__" ]; then
+      [ "$rc" != 0 ] || rc="끝 표시 없음"
+      REMOTE_STATUS+=("$h"$'\t'"미연결(rc=$rc)"); rm -rf -- "$t"; continue
+    fi
+    # 파일 이름은 <36자 세션 ID>.jsonl 만 — 그 밖의 줄(끝 표시 포함)은 버린다. 경로는 ENVIRON 으로(이스케이프 해석 없음).
+    if ! ( umask 077; D="$t" LC_ALL=C awk -F'\t' '
+        $1 ~ /^[0-9a-f-]+\.jsonl$/ && length($1) == 42 {
+          p = $1; if (p != last) { if (last != "") close(ENVIRON["D"] "/" last); last = p }
+          sub(/^[^\t]*\t/, ""); print >> (ENVIRON["D"] "/" p) }' "$t/.raw" ); then
+      REMOTE_STATUS+=("$h"$'\t'"미연결(캐시 쓰기 실패)"); rm -rf -- "$t"; continue
+    fi
+    rm -f "$t/.raw"
+    rm -rf -- "$d"; mv -- "$t" "$d" || { REMOTE_STATUS+=("$h"$'\t'"미연결(캐시 쓰기 실패)"); rm -rf -- "$t"; continue; }
+    REMOTE_ROOTS+=("$d"); REMOTE_STATUS+=("$h"$'\t'"ok($(find "$d" -type f -name '*.jsonl' | wc -l | tr -d ' ')개)")
+  done < "$file"
+  # worklog-remotes 에서 빠진 호스트의 캐시는 지운다(트랜스크립트 사본을 남겨 두지 않는다).
+  for x in "$REMOTE_CACHE"/*; do
+    [ -d "$x" ] || continue
+    case "$hosts" in *$'\n'"${x##*/}"$'\n'*) ;; *) rm -rf -- "$x" ;; esac
+  done
+  return 0
+}
+
 # 트랜스크립트 루트 — collect.sh 가 stderr 로 내는 ROOT 줄을 쓴다(탐색 재구현 안 함).
-# ssh 원격은 끈다(WORKLOG_REMOTES_FILE=/dev/null). env@호스트 루트는 걸러 낸다.
+# collect.sh 의 ssh 원격 이벤트 수집은 끈다(WORKLOG_REMOTES_FILE=/dev/null) — 원격은 위 fetch_remotes
+# 가 받아 온 캐시를 --root 로 넘겨 로컬 파일처럼 읽는다. env@호스트 루트는 걸러 낸다.
 ROOTS=()
 load_roots() {
   if [ "${#ROOT_ARGS[@]}" -gt 0 ]; then
     local r; for r in "${ROOT_ARGS[@]}"; do [ -d "$r" ] && ROOTS+=("$(cd -- "$r" && pwd)"); done
     return 0
   fi
-  WORKLOG_REMOTES_FILE=/dev/null bash "$SELF_DIR/collect.sh" "$DATE" --tz "$TZ_IANA" 2>"$SCR/err" >"$SCR/events" \
+  local ra=() r
+  # 원격은 볼트 경로가 설정돼 있을 때만 받는다(설정이 없으면 list 는 VAULT none 으로 끝나 쓰이지 않는다).
+  if [ "$CMD" = list ]; then
+    resolve_vault
+    if [ -n "$VAULT" ]; then fetch_remotes || true; fi
+  fi
+  for r in ${REMOTE_ROOTS+"${REMOTE_ROOTS[@]}"}; do ra+=(--root "$r"); done
+  WORKLOG_REMOTES_FILE=/dev/null bash "$SELF_DIR/collect.sh" "$DATE" --tz "$TZ_IANA" ${ra+"${ra[@]}"} 2>"$SCR/err" >"$SCR/events" \
     || { echo "ERROR: collect.sh 실패" >&2; cat "$SCR/err" >&2; exit 1; }
   local r
   while IFS= read -r r; do [ -n "$r" ] && ROOTS+=("$r"); done \
@@ -527,9 +611,11 @@ if [ -z "$VAULT" ]; then
   exit 0
 fi
 V="$VAULT"; VN="$(norm_path "$V")"; VBASE="$(basename "$VN")"
-VE="$(printf '%s' "$VN" | sed 's/[][\.*^$(){}?+|]/\\&/g')"
+# 볼트 이름 기준 패턴 — ssh 원격 세션은 그 머신의 볼트 경로(…/<볼트 이름>/projects/…)를 쓴다.
+VBE="$(printf '%s' "$VBASE" | sed 's/[][\.*^$(){}?+|]/\\&/g')"
 printf 'VAULT\t%s\n' "$V"
 for r in ${ROOTS+"${ROOTS[@]}"}; do printf 'ROOT\t%s\n' "$r"; done
+for x in ${REMOTE_STATUS+"${REMOTE_STATUS[@]}"}; do printf 'REMOTE\t%s\n' "$x"; done
 printf 'session_id\ttime\tcwd\tvault\tprojects\tstatus\n'
 
 # 이미 log 가 있나 — log 파일 중 프론트매터에 session_id 줄이 있는 후보만 한 번에 모은다.
@@ -561,7 +647,7 @@ while IFS=$'\t' read -r sid a b cwd; do
   case "$cwd/" in "$VN"/*) in_vault=1 ;; */"$VBASE"/*) in_vault=1 ;; esac
 
   cand=""; wrote=0; perr=""
-  FILE="$(find_jsonl "$sid")"
+  FILE="$(find_jsonl "$sid")"; ORIG="$FILE"
   if [ -n "$FILE" ]; then
     FILE="$(fix_file "$FILE")"
     if jq -r -n --argjson start "$START" --argjson end "$END" "$JQNRM"'
@@ -574,15 +660,16 @@ while IFS=$'\t' read -r sid a b cwd; do
               | ((.input.file_path // .input.notebook_path // "") | tostring | nrm | "W\t" + .) ) )' \
         "$FILE" 2>"$SCR/jqerr" | tr -d '\r' > "$SCR/scan"; then :; else perr=" parse-error"; echo "트랜스크립트 파싱 실패: $sid" >&2; fi
     : > "$SCR/cnt.raw"
-    # 볼트 안 절대경로 언급(어느 세션이든) + cwd 가 볼트 안일 때의 상대경로 언급
+    # 볼트 절대경로 언급(어느 세션이든 — 이 머신 볼트든 ssh 원격 머신의 같은 이름 볼트든)
+    # + cwd 가 볼트 안일 때의 상대경로 언급
     grep -E '^P' "$SCR/scan" | cut -f2- \
-      | grep -oE "$VE/(projects|areas)/[A-Za-z0-9._-]+" | sed "s#^$VE/##" >> "$SCR/cnt.raw" || true
+      | grep -oE "/$VBE/(projects|areas)/[A-Za-z0-9._-]+" | sed -E "s#^/$VBE/##" >> "$SCR/cnt.raw" || true
     if [ "$in_vault" = 1 ]; then
       grep -E '^P' "$SCR/scan" | cut -f2- \
         | grep -oE '(^|[^A-Za-z0-9._/-])(projects|areas)/[A-Za-z0-9._-]+' | sed -E 's/^[^pa]*//' >> "$SCR/cnt.raw" || true
     fi
     sort "$SCR/cnt.raw" | uniq -c | sort -rn > "$SCR/cnt"
-    if grep -E '^W' "$SCR/scan" | cut -f2- | grep -qE "^($VE|)/?(projects|areas)/[^/]+/log/[^/]+\.md\$"; then wrote=1; fi
+    if grep -E '^W' "$SCR/scan" | cut -f2- | grep -qE "^(.*/$VBE)?/?(projects|areas)/[^/]+/log/[^/]+\.md\$"; then wrote=1; fi
     pre=""
     if [ "$in_vault" = 1 ]; then
       case "$cwd/" in "$VN"/projects/*|"$VN"/areas/*)
@@ -607,5 +694,7 @@ while IFS=$'\t' read -r sid a b cwd; do
   [ "$wrote" = 1 ] && st="$st wrote-log"
   st="$st$perr"
 
+  # ssh 원격 세션은 cwd 앞에 "호스트:" 를 붙인다(그 머신의 경로라 이 머신에서 열 수 없다).
+  case "$ORIG" in "$REMOTE_CACHE"/*/*) h="${ORIG#"$REMOTE_CACHE"/}"; cwd="${h%%/*}:$cwd" ;; esac
   printf '%s\t%s-%s\t%s\t%s\t%s\t%s\n' "$sid" "$(e2l "$a" %H:%M)" "$(e2l "$b" %H:%M)" "$cwd" "$V" "${cand:--}" "$st"
 done < "$SCR/sessions"
