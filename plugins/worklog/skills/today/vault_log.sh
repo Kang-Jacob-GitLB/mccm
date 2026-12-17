@@ -11,7 +11,9 @@
 #       DATE 기본 오늘(KST). 출력: "# ..." 가드 주석, "VAULT<TAB>경로", "ROOT<TAB>트랜스크립트루트"...,
 #       "REMOTE<TAB>호스트<TAB>ok(N개)|미연결(rc=…)"(worklog-remotes 의 ssh 원격), TSV 헤더, 세션 행. 볼트 경로 설정이 없으면 "VAULT none" (+ cwd 로 찾은 "SUGGEST<TAB>경로") 후 rc0.
 #         열: session_id time cwd vault projects status
-#         projects = 후보 "projects/키(횟수)[,...]" 상위 3개(없으면 -). 볼트 안 절대경로, 또는 cwd 가 볼트
+#         projects = 후보 "projects/키(횟수)[,...]" 상위 3개(없으면 -). 저장소 대응(vault-project-map ·
+#                    project.md source_repos)으로 맞은 키는 맨 앞에 "키(repo)". 대응 없어 뺀 세션은 끝에
+#                    "UNMAPPED<TAB>저장소(세션 수),...". 볼트 안 절대경로, 또는 cwd 가 볼트
 #                    안일 때의 상대경로 언급을 그날 모든 세션의 툴 입력에서 센다.
 #         status   = new|logged 에 플래그: current(--current, 없으면 env CLAUDE_CODE_SESSION_ID 의 지금 세션) · open?(마지막 활동 15분 이내)
 #                    · wrote-log(이 세션이 볼트 log 를 Write/Edit 한 흔적). logged = 같은 파일 프론트매터의
@@ -637,6 +639,43 @@ is_logged() {   # sid → 0 이면 이미 있음(session_id 일치 + date 일치
   return 1
 }
 
+# 코드 저장소 → 볼트 프로젝트 대응. 세션 cwd 의 저장소 이름(워크트리면 원 저장소, basename 하나)이 같으면 그 프로젝트를
+# 후보로 넣는다 — 볼트 경로를 한 번도 쓰지 않은 코드 작업 세션을 잡기 위해서다. 먼저 맞는 줄이 이긴다:
+#   1) ~/.config/mccm/vault-project-map (VAULT_PROJECT_MAP_FILE) — "<저장소 이름> <projects|areas>/<key>"
+#   2) 볼트 각 프로젝트 context/project.md 프론트매터 source_repos 의 url 끝 이름
+: > "$SCR/repomap"
+KEY_RE='^(projects|areas)/[a-z0-9][a-z0-9._-]*$'   # prepare/commit/push 의 REPO 규칙과 같다
+MAPF="${VAULT_PROJECT_MAP_FILE:-$CONF_DIR/vault-project-map}"
+if [ -f "$MAPF" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"; line="${line%%#*}"; r=""; k=""
+    read -r r k _ <<<"$line" || true
+    [ -n "$r" ] || continue
+    if ! [[ "$r" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$k" =~ $KEY_RE ]]; then
+      echo "WARN: vault-project-map 형식이 아닌 줄 무시(<저장소 이름> <projects|areas>/<key>)" >&2; continue
+    fi
+    [ -f "$V/$k/context/project.md" ] || [ -d "$V/$k/log" ] || { echo "WARN: vault-project-map: 볼트에 없는 프로젝트 $k" >&2; continue; }
+    printf '%s\t%s\tmap\n' "$r" "$k" >> "$SCR/repomap"
+  done < "$MAPF"
+fi
+for pm in "$V"/projects/*/context/project.md "$V"/areas/*/context/project.md; do
+  [ -f "$pm" ] || continue
+  k="${pm#"$V"/}"; k="${k%/context/project.md}"
+  # 볼트는 팀 공유 저장소 — 디렉터리 이름(키)을 먼저 검증하고, awk -v(이스케이프 해석)로 넘기지 않는다.
+  [[ "$k" =~ $KEY_RE ]] || continue
+  fm "$pm" | awk '/^source_repos:/ { f = 1; next } f && /^[^[:space:]-]/ { f = 0 } f && /url:/' \
+    | sed -E "s/.*url:[[:space:]]*[\"']?//; s/[\"'][[:space:]]*\$//; s#[[:space:]]+\$##; s#/+\$##; s#\\.git\$##; s#.*/##" \
+    | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*$' \
+    | while IFS= read -r n; do printf '%s\t%s\tvault\n' "$n" "$k"; done >> "$SCR/repomap" || true
+done
+# 저장소 루트(워크트리면 원 저장소) 이름 하나만 비교한다 — 경로 아무 성분이나 맞추면 "home"·"project" 같은
+# 넓은 이름이 모든 세션을 가로챈다. 출력 "<키> <출처 map|vault>".
+repo_key() {
+  local b; b="$(basename -- "${1%%/.claude/worktrees/*}")"
+  awk -F'\t' -v b="$b" '$1 == b { print $2 " " $3; exit }' "$SCR/repomap"
+}
+: > "$SCR/unmapped"
+
 NOW=$(date +%s)
 while IFS=$'\t' read -r sid a b cwd; do
   [ -n "$sid" ] || continue
@@ -679,13 +718,23 @@ while IFS=$'\t' read -r sid a b cwd; do
     n=0
     for k in $pre $(awk '{print $2}' "$SCR/cnt"); do
       case ",$cand," in *",$k("*|*",$k,"*) continue ;; esac
+      [[ "$k" =~ $KEY_RE ]] || continue
       [ -f "$V/$k/context/project.md" ] || [ -d "$V/$k/log" ] || continue
       c=$(awk -v k="$k" '$2==k {print $1}' "$SCR/cnt"); c="${c:-0}"
       cand="${cand:+$cand,}$k($c)"
       n=$(( n + 1 )); [ "$n" -lt 3 ] || break
     done
   fi
-  [ "$in_vault" = 1 ] || [ -n "$cand" ] || [ "$sid" = "$CURRENT" ] || continue
+  rk=""; rs=""
+  [ -z "$cwd" ] || read -r rk rs <<<"$(repo_key "$cwd")" || true
+  # 사용 시점에 한 번 더 — 형식과 볼트 안 실재.
+  if [[ "$rk" =~ $KEY_RE ]] && { [ -f "$V/$rk/context/project.md" ] || [ -d "$V/$rk/log" ]; }; then
+    case ",$cand," in *",$rk("*) ;; *) cand="$rk(repo:$rs)${cand:+,$cand}" ;; esac
+  fi
+  if ! { [ "$in_vault" = 1 ] || [ -n "$cand" ] || [ "$sid" = "$CURRENT" ]; }; then
+    [ -z "$cwd" ] || basename -- "${cwd%%/.claude/worktrees/*}" >> "$SCR/unmapped"
+    continue
+  fi
 
   st=new
   if is_logged "$sid"; then st=logged; fi
@@ -698,3 +747,7 @@ while IFS=$'\t' read -r sid a b cwd; do
   case "$ORIG" in "$REMOTE_CACHE"/*/*) h="${ORIG#"$REMOTE_CACHE"/}"; cwd="${h%%/*}:$cwd" ;; esac
   printf '%s\t%s-%s\t%s\t%s\t%s\t%s\n' "$sid" "$(e2l "$a" %H:%M)" "$(e2l "$b" %H:%M)" "$cwd" "$V" "${cand:--}" "$st"
 done < "$SCR/sessions"
+# 볼트 대응이 없어 뺀 세션의 저장소 이름 — vault-project-map 에 적으면 다음부터 후보가 된다.
+if [ -s "$SCR/unmapped" ]; then
+  printf 'UNMAPPED\t%s\n' "$(LC_ALL=C tr -cd 'A-Za-z0-9._\n-' < "$SCR/unmapped" | sort | uniq -c | awk '{ printf "%s%s(%s)", (n++ ? "," : ""), $2, $1 }')"
+fi
