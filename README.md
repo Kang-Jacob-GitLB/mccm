@@ -119,6 +119,20 @@ Claude Code mod(세션 안에서 도는 TypeScript 훅 모듈) 여러 개를 플
 
 **개인화(선택):** 표시 이름·보고서 문체·이슈키 예시·주간보고 템플릿 등을 자신에게 맞추려면 `plugins/worklog/worklog.example.json`을 `~/.config/mccm/worklog.json`으로 복사해 값을 채운다. 설정이 없어도 `today`·`week`는 SKILL.md 기본 규칙 그대로 동작한다 — 개인화는 선택이지 필수가 아니다. 자세한 위치·검증 방법은 아래 「워크로그 개인화」 절 참고. `jira-task-create`는 별도 프로필 `~/.config/mccm/jira-task.json`(예시 `plugins/worklog/jira-task.example.json`)에서 기본 프로젝트·에픽 후보 프로젝트·참조자·레이블을 읽는다 — 참고 티켓을 주면 그 값이 우선하되 **작업 티켓 프로젝트는 프로필 `project`로 고정**된다(참고 티켓·에픽이 다른 프로젝트여도 바뀌지 않고, 스크립트가 불일치 payload를 POST 전에 거부한다). 프로필이 없어도 동작하며, `project`가 비어 있으면 처음 한 번 묻고 프로필에 저장한다.
 
+### pmo — PMO 볼트 질문
+
+PMO 볼트(Obsidian, `projects/<key>` 가 각각 독립 git 저장소)에 대한 질문에 어느 디렉터리에서 연 세션이든 답한다. 답하기 전에 볼트 루트와 대상 프로젝트 저장소만 fetch → fast-forward 로 가볍게 최신화하고(30분 이내 sync 는 생략, 로컬 커밋이 앞서거나 갈라졌거나 미커밋 변경과 충돌하거나 루트 원격이 `projects/` 를 건드리면 받지 않음, 실패해도 로컬 기준으로 답하며 끝에 최신화 상태를 표시), 볼트의 `vault-search-order` 규칙 순서로 찾아 출처와 함께 답한다. 볼트에는 아무것도 쓰지 않는다.
+
+| 스킬 | 설명 |
+|------|------|
+| [ask](plugins/pmo/skills/ask/) | PMO 볼트 질문 답변 — `vault_ask.sh` 로 볼트 위치·프로젝트 표(key·고객사·코드·별칭)·가벼운 sync 를 처리하고, 프로젝트가 모호하면 되묻는다. 검색 순서는 프로젝트 `context/` → `log/` → `output/` → 공통 `resources/`·`knowledge/` → Drive 지식 DB. 답은 결론 먼저, 근거는 볼트 `파일:줄`·Drive `web_link`, 끝에 최신화 상태 한 줄(수치가 문서끼리 다르면 출처·날짜와 판단 근거를 함께 보인다) |
+
+**볼트 경로:** `worklog` 의 `vault_log.sh set-vault DIR` 와 같은 설정(`~/.config/mccm/vault-path`, env `MCCM_VAULT_PATH` 로 덮어쓰기)을 공유한다 — 한쪽에서 저장하면 다른 쪽도 쓴다. 설정이 없으면 안내만 하고 멈춘다.
+
+**Drive 지식 DB:** `drive_search`·`drive_read`(vault-search MCP)는 볼트 루트의 `.mcp.json` 으로만 연결되므로 볼트 밖 세션에서는 미연결일 수 있다. 그때는 "Drive 지식 DB 미연결"이라고 밝히고 볼트 파일만으로 답한다.
+
+**사전 요구사항:** `git` 필수, `timeout`/`gtimeout`(GNU coreutils)은 권장(둘 다 없으면 lowSpeed 설정과 백그라운드 감시로 fetch 시간을 제한). 네트워크 sync 가 실패해도 로컬 볼트 기준으로 답한다.
+
 ## 설치 방법
 
 ```bash
@@ -316,6 +330,13 @@ mccm/
     │   │   └── where-line-layout.test.ts ← layout.ts 줄 나누기 테스트
     │   └── types/
     │       └── index.d.ts           ← 모든 mod 의 세션 상태 타입 계약
+    ├── pmo/
+    │   ├── .claude-plugin/
+    │   │   └── plugin.json
+    │   └── skills/
+    │       └── ask/
+    │           ├── SKILL.md
+    │           └── vault_ask.sh     ← 볼트 위치(where)·프로젝트 표(projects)·가벼운 ff sync(sync)·--check
     └── worklog/
         ├── .claude-plugin/
         │   └── plugin.json
