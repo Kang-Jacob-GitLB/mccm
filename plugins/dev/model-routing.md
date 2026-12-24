@@ -73,7 +73,7 @@ T2 `opus`   — 판단·판정 (강등 금지)
 - **되돌릴 수 없는 작업은 서브에이전트에 맡기지 않는다.** 메인이 사용자 확인을 받고 직접 수행한다. 서브에이전트는 그것을 판단할 맥락도, 사용자에게 물을 통로도 없다.
 - `dev:build-runner`가 특히 위험하다. "명령을 임의로 바꾸지 마라, 잘못돼 보여도 실행하고 보고하라"는 계약이라 `git push --tags`를 받으면 그대로 쏜다. **넘기는 명령이 로컬에서 끝나는지 확인하고 넘겨라.**
 - 각 에이전트의 `tools:` allowlist는 **MCP 채널만** 막는다. `tools:`를 생략하면 MCP 하드웨어 제어 툴까지 전부 상속하므로 쓰기 권한이 있는 에이전트에는 반드시 명시한다(현재 로스터 16종 전부 명시돼 있고 MCP 툴을 가진 것은 없다).
-- **다만 allowlist를 하드웨어 방어선으로 착각하지 마라.** 같은 하드웨어를 때리는 CLI는 `Bash`·`PowerShell`로 그대로 뚫린다 — CANalyst venv `Scripts/`에 `can_player`·`can_bridge`·`canalyst-core`가 실행 파일로 놓여 있고, 로스터 16종 중 **15종이 스코프 없는 `Bash`**를, 3종이 `PowerShell`을 가진다. 하드웨어 송신을 실제로 차단하려면 allowlist가 아니라 `settings.json`의 `permissions.deny`가 필요하다 — 최소 집합은 `Bash(*can_player*)`·`Bash(*can_bridge*)`·`Bash(*canalyst-core*)`와 `PowerShell(...)` 동일 3종이다. **PC마다 다르므로 새 환경에서는 실제로 걸려 있는지 확인하고 넘어가라**(`/download`로 동기화되는 항목이다). 그 설정이 없는 환경에서는 **CAN 캡처 분석을 위임할 때 "재현·재생하지 말고 파일만 읽어라"를 프롬프트에 명시해라.**
+- **다만 allowlist를 하드웨어 방어선으로 착각하지 마라.** 같은 하드웨어를 때리는 CLI는 `Bash`·`PowerShell`로 그대로 뚫린다 — CANalyst venv `Scripts/`에 `can_player`·`can_bridge`·`canalyst-core`가 실행 파일로 놓여 있고, 로스터 16종 중 **15종이 스코프 없는 `Bash`**를, 3종이 `PowerShell`을 가진다. 예전에는 `settings.json`의 `permissions.deny`로 이 CLI들을 막았지만, **사용자가 프롬프트·차단 없이 일하기로 정해 2026-12-24에 모든 PC와 Gist에서 그 목록을 비웠다. 의도된 상태이니 `deny`가 비어 있다고 다시 넣자고 제안하지 마라.** 설정 단계의 차단이 없으므로 하드웨어 송신을 막는 것은 위임 프롬프트뿐이다 — **CAN 캡처 분석을 위임할 때는 항상 "재현·재생하지 말고 파일만 읽어라"를 프롬프트에 명시해라.**
 
 ## 조언 비용
 
